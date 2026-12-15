@@ -104,7 +104,7 @@ const recordFailedLogin = async (userId) => {
         $set: {
           lockUntil: {
             $cond: [
-              { $gte: ["$failedLoginAttempts", 3] },
+              { $gte: ["$failedLoginAttempts", 5] },
               lockExpiry,
               "$lockUntil",
             ],
@@ -112,7 +112,10 @@ const recordFailedLogin = async (userId) => {
         },
       },
     ],
-    { new: true }
+    {
+    new: true,
+    updatePipeline: true,
+    }
   );
 };
 
@@ -387,7 +390,13 @@ const login = async (req, res) => {
     const user = await User.findOne({
       email: cleanEmail,
     }).select("+password +twoFactorSecret");
-
+    console.log("LOGIN DEBUG:", {
+  email: cleanEmail,
+  userFound: !!user,
+  isActive: user?.isActive,
+  emailVerified: user?.isEmailVerified,
+  passwordExists: !!user?.password,
+});
     if (!user || !user.isActive) {
       return res.status(401).json({
         success: false,
@@ -410,8 +419,16 @@ const login = async (req, res) => {
       });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
+    console.log("PASSWORD DEBUG:", {
+  passwordType: typeof password,
+  passwordLength: password.length,
+  hashType: typeof user.password,
+  hashLength: user.password?.length,
+  hashPrefix: user.password?.substring(0, 7),
+});
 
+    const isMatch = await bcrypt.compare(password, user.password);
+    console.log("PASSWORD MATCH:", isMatch);
     if (!isMatch) {
       await recordFailedLogin(user._id);
 

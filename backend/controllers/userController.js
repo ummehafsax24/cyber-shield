@@ -9,6 +9,12 @@ const getProfile = async (req, res) => {
         username: req.user.username,
         email: req.user.email,
         role: req.user.role,
+
+        // Security information
+        isEmailVerified: req.user.isEmailVerified,
+        isTwoFactorEnabled: req.user.isTwoFactorEnabled,
+        isActive: req.user.isActive,
+        createdAt: req.user.createdAt,
       },
     });
   } catch (error) {

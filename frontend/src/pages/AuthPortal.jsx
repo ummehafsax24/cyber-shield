@@ -63,6 +63,8 @@ const AuthPortal = () => {
 const handleLogin = async (e) => {
   e.preventDefault();
 
+  console.log("LOGIN FORM SUBMITTED");
+
   try {
     setLoading(true);
 
@@ -71,12 +73,15 @@ const handleLogin = async (e) => {
       password: formData.password,
     };
 
-    // OTP পাঠাবে শুধু 2FA challenge এলে
     if (requiresTwoFactor) {
       payload.token = formData.otp.trim();
     }
 
+    console.log("SENDING LOGIN REQUEST");
+
     const response = await api.post("/auth/login", payload);
+
+    console.log("LOGIN API SUCCESS:", response.data);
 
     const authToken = response.data?.token;
 
@@ -87,42 +92,33 @@ const handleLogin = async (e) => {
 
     localStorage.setItem("token", authToken);
 
+    console.log("TOKEN SAVED");
+
     await getProfile();
+
+    console.log("PROFILE FETCH SUCCESS");
 
     toast.success(response.data?.message || "Login successful!");
 
-    // Login successful হলে
     navigate("/dashboard");
 
   } catch (error) {
-  const data = error.response?.data;
+    console.error("LOGIN FLOW ERROR:", error);
+    console.error("BACKEND RESPONSE:", error.response?.data);
 
-  console.error("LOGIN ERROR:", error);
-  console.error("STATUS:", error.response?.status);
-  console.error("BACKEND RESPONSE:", data);
+    const data = error.response?.data;
 
-  // Backend 2FA code চাইলে
-  if (data?.requiresTwoFactor) {
-    setRequiresTwoFactor(true);
-
-    toast("Enter your authenticator app code.", {
-      icon: "🔐",
-    });
-
-    return;
-  }
-
-    // ভুল OTP হলে
-    if (requiresTwoFactor) {
-      setFormData((prev) => ({
-        ...prev,
-        otp: "",
-      }));
+    if (data?.requiresTwoFactor) {
+      setRequiresTwoFactor(true);
+      toast("Enter your authenticator app code.", { icon: "🔐" });
+      return;
     }
 
-    toast.error(
-      data?.message || "Login failed. Please try again."
-    );
+    if (requiresTwoFactor) {
+      setFormData((prev) => ({ ...prev, otp: "" }));
+    }
+
+    toast.error(data?.message || "Login failed. Please try again.");
 
   } finally {
     setLoading(false);
