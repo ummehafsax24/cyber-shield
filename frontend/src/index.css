@@ -1,0 +1,75 @@
+
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+:root {
+  font-family: 'DM Sans', sans-serif;
+  color: #eaf1ff;
+  background: #080d18;
+
+  --bg: #080d18;
+  --panel: #111a2a;
+  --border: #26344b;
+  --cyan: #4bd8e8;
+  --blue: #5a8cff;
+  --green: #55e0a0;
+  --muted: #8c9bb3;
+}
+
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  background:
+    radial-gradient(
+      ellipse at 70% -15%,
+      #142747 0,
+      transparent 42%
+    ),
+    var(--bg);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+::selection {
+  background: #4bd8e8;
+  color: #080d18;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #080d18;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #30445f;
+  border-radius: 10px;
+}
+
+@import "tailwindcss";
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background-color: #080d18;
+  color: white;
+  font-family: Arial, sans-serif;
+}

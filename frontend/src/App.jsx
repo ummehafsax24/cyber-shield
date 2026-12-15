@@ -1,11 +1,22 @@
-import { Routes, Route } from "react-router-dom";
-import ResetPassword from "./pages/ResetPassword";
+
+import { Routes, Route, Navigate } from "react-router-dom";
+
+import AuthPortal from "./pages/AuthPortal";
 
 function App() {
   return (
     <Routes>
-      <Route path="/reset-password/:token" element={<ResetPassword />} />
+      {/* Login and Register */}
+      <Route path="/" element={<AuthPortal />} />
 
+      {/* Forgot Password Reset Page */}
+      <Route
+        path="/reset-password/:token"
+        element={<AuthPortal />}
+      />
+
+      {/* Unknown URL */}
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }
