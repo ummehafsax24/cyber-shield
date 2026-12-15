@@ -35,6 +35,7 @@ const AuthPortal = () => {
   const navigate = useNavigate();
   const { token: resetToken } = useParams();
   const { getProfile } = useAuth();
+  const [requiresTwoFactor, setRequiresTwoFactor] = useState(false);
 
   const [view, setView] = useState(resetToken ? "reset" : "login");
   const [loading, setLoading] = useState(false);
@@ -58,36 +59,29 @@ const AuthPortal = () => {
 
   // LOGIN API
 
+
 const handleLogin = async (e) => {
   e.preventDefault();
 
   try {
     setLoading(true);
 
- const payload = {
-  email: formData.email.trim(),
-  password: formData.password,
-};
+    const payload = {
+      email: formData.email.trim(),
+      password: formData.password,
+    };
 
-    if (formData.otp.trim()) {
+    // OTP পাঠাবে শুধু 2FA challenge এলে
+    if (requiresTwoFactor) {
       payload.token = formData.otp.trim();
     }
 
-    console.log("LOGIN PAYLOAD:", {
-      ...payload,
-      password: "[HIDDEN]",
-    });
-
     const response = await api.post("/auth/login", payload);
-
-    console.log("LOGIN RESPONSE:", response.data);
 
     const authToken = response.data?.token;
 
     if (!authToken) {
-      toast.error(
-        response.data?.message || "Login token was not returned."
-      );
+      toast.error("Login token was not returned.");
       return;
     }
 
@@ -97,22 +91,44 @@ const handleLogin = async (e) => {
 
     toast.success(response.data?.message || "Login successful!");
 
+    // Login successful হলে
     // navigate("/dashboard");
 
   } catch (error) {
-    console.error("LOGIN ERROR:", error);
-    console.error("LOGIN STATUS:", error.response?.status);
-    console.error("LOGIN SERVER RESPONSE:", error.response?.data);
+  const data = error.response?.data;
+
+  console.error("LOGIN ERROR:", error);
+  console.error("STATUS:", error.response?.status);
+  console.error("BACKEND RESPONSE:", data);
+
+  // Backend 2FA code চাইলে
+  if (data?.requiresTwoFactor) {
+    setRequiresTwoFactor(true);
+
+    toast("Enter your authenticator app code.", {
+      icon: "🔐",
+    });
+
+    return;
+  }
+
+    // ভুল OTP হলে
+    if (requiresTwoFactor) {
+      setFormData((prev) => ({
+        ...prev,
+        otp: "",
+      }));
+    }
 
     toast.error(
-      error.response?.data?.message ||
-      "Login failed. Please check your credentials."
+      data?.message || "Login failed. Please try again."
     );
 
   } finally {
     setLoading(false);
   }
 };
+
 
 
   // REGISTER API
@@ -589,33 +605,51 @@ const handleRegister = async (e) => {
                 </div>
 
                 {/* OPTIONAL 2FA */}
-                <div>
-                  <label className="auth-label">
-                    Authentication Code{" "}
-                    <span className="normal-case tracking-normal text-slate-500">
-                      (Optional)
-                    </span>
-                  </label>
+               {/* TWO FACTOR AUTHENTICATION */}
+{requiresTwoFactor && (
+  <div className="auth-fade">
+    <div className="mb-2 flex items-center justify-between">
+      <label className="auth-label mb-0">
+        Authentication Code
+      </label>
 
-                  <div className="relative">
-                    <Smartphone
-                      size={17}
-                      className="absolute left-4 top-1/2 -translate-y-1/2 text-violet-400"
-                    />
+      <span className="text-[10px] font-semibold text-violet-400">
+        2FA Verification
+      </span>
+    </div>
 
-                    <input
-                      className="auth-input pl-11 tracking-[0.25em]"
-                      type="text"
-                      name="otp"
-                      placeholder="6-digit security code"
-                      value={formData.otp}
-                      onChange={updateField}
-                      maxLength={6}
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                    />
-                  </div>
-                </div>
+    <div className="relative">
+      <Smartphone
+        size={17}
+        className="absolute left-4 top-1/2 -translate-y-1/2 text-violet-400"
+      />
+
+      <input
+        className="auth-input pl-11 tracking-[0.4em] text-center"
+        type="text"
+        name="otp"
+        placeholder="000000"
+        value={formData.otp}
+        onChange={updateField}
+        maxLength={6}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]{6}"
+        required
+        autoFocus
+      />
+    </div>
+
+    <p className="mt-2 text-xs leading-5 text-slate-500">
+      <ShieldCheck
+        size={13}
+        className="mr-1 inline text-violet-400"
+      />
+      Open Google Authenticator or Microsoft Authenticator
+      and enter your 6-digit security code.
+    </p>
+  </div>
+)}
 
                 {/* LOGIN BUTTON */}
                 <button
