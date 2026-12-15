@@ -13,7 +13,7 @@ const api = axios.create({
   timeout: 20000,
 });
 
-// Automatically attach JWT
+// Attach JWT
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem("token");
@@ -32,21 +32,36 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     const status = error.response?.status;
+    const requestUrl = error.config?.url || "";
+
+    console.error("API Error:", {
+      url: requestUrl,
+      status,
+      response: error.response?.data,
+    });
 
     if (status === 401) {
-      localStorage.removeItem("token");
+      // These endpoints can return 401 for invalid credentials or OTP.
+      // That does not necessarily mean the login session has expired.
+      const isOtpVerificationRequest =
+        requestUrl.includes("/auth/2fa/enable") ||
+        requestUrl.includes("/auth/2fa/disable");
 
-      if (
-        !["/", "/login", "/register", "/forgot-password"].includes(
-          window.location.pathname
-        )
-      ) {
-        window.location.href = "/login";
+      const isLoginRequest =
+        requestUrl.includes("/auth/login");
+
+      if (!isOtpVerificationRequest && !isLoginRequest) {
+        localStorage.removeItem("token");
+
+        if (window.location.pathname !== "/login") {
+          window.location.href = "/login";
+        }
       }
     }
 
     if (status === 403) {
-      error.message = "Access denied!";
+      error.message =
+        error.response?.data?.message || "Access denied!";
     }
 
     if (status === 429) {

@@ -92,7 +92,7 @@ const handleLogin = async (e) => {
     toast.success(response.data?.message || "Login successful!");
 
     // Login successful হলে
-    // navigate("/dashboard");
+    navigate("/dashboard");
 
   } catch (error) {
   const data = error.response?.data;
