@@ -422,39 +422,56 @@ const login = async (req, res) => {
     }
 
     // Verify 2FA if enabled
-    if (user.isTwoFactorEnabled) {
-      if (
-        typeof twoFactorToken !== "string" ||
-        !/^\d{6}$/.test(twoFactorToken)
-      ) {
-        await recordFailedLogin(user._id);
+    
+// Verify 2FA if enabled
+if (user.isTwoFactorEnabled) {
+  // First request: Ask frontend for OTP
+  if (!twoFactorToken) {
+    return res.status(401).json({
+      success: false,
+      requiresTwoFactor: true,
+      message: "Two-factor authentication code is required.",
+    });
+  }
 
-        return res.status(401).json({
-          success: false,
-          message: "Invalid or missing two-factor authentication code.",
-        });
-      }
+  // Validate OTP format
+  if (
+    typeof twoFactorToken !== "string" ||
+    !/^\d{6}$/.test(twoFactorToken)
+  ) {
+    await recordFailedLogin(user._id);
 
-      if (!user.twoFactorSecret) {
-        return res.status(401).json({
-          success: false,
-          message: "Two-factor authentication configuration error.",
-        });
-      }
+    return res.status(401).json({
+      success: false,
+      message: "Invalid two-factor authentication code.",
+    });
+  }
 
-      const secret = decrypt(user.twoFactorSecret);
+  if (!user.twoFactorSecret) {
+    return res.status(401).json({
+      success: false,
+      message: "Two-factor authentication configuration error.",
+    });
+  }
 
-      const isValid = verifyTwoFactorCode(secret, twoFactorToken);
+  // Verify authenticator code
+  const secret = decrypt(user.twoFactorSecret);
 
-      if (!isValid) {
-        await recordFailedLogin(user._id);
+  const isValid = verifyTwoFactorCode(
+    secret,
+    twoFactorToken
+  );
 
-        return res.status(401).json({
-          success: false,
-          message: "Invalid or missing two-factor authentication code.",
-        });
-      }
-    }
+  if (!isValid) {
+    await recordFailedLogin(user._id);
+
+    return res.status(401).json({
+      success: false,
+      message: "Invalid two-factor authentication code.",
+    });
+  }
+}
+
 
     // Check whether this is a new device
     const isNewDevice =
