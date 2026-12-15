@@ -3,6 +3,7 @@ const express = require("express");
 const router = express.Router();
 
 const { authLimiter } = require("../middleware/rateLimitMiddleware");
+const { protect } = require("../middleware/authMiddleware");
 const { body, param } = require("express-validator");
 
 const {
@@ -10,6 +11,10 @@ const {
   login,
   forgotPassword,
   resetPassword,
+  verifyEmail,
+  setupTwoFactor,
+  enableTwoFactor,
+  disableTwoFactor,
 } = require("../controllers/authController");
 
 const validate = require("../middleware/validationMiddleware");
@@ -85,6 +90,20 @@ router.post(
     validate,
   ],
   forgotPassword
+);
+
+// 2FA Setup
+router.post("/2fa/setup", protect, setupTwoFactor);
+
+// 2FA Enable
+router.post("/2fa/enable", protect, enableTwoFactor);
+
+// 2FA Disable
+router.post("/2fa/disable", protect, disableTwoFactor);
+
+router.get(
+  "/verify-email/:token",
+  verifyEmail
 );
 
 // Reset Password

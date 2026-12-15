@@ -21,12 +21,29 @@ const userSchema = new mongoose.Schema(
     },
 
     email: {
-      type: String,
-      required: [true, "Email is required"],
-      unique: true,
-      lowercase: true,
-      trim: true,
-    },
+  type: String,
+  required: [true, "Email is required"],
+  unique: true,
+  lowercase: true,
+  trim: true,
+},
+
+isEmailVerified: {
+  type: Boolean,
+  default: false,
+},
+
+emailVerificationToken: {
+  type: String,
+  default: null,
+  select: false,
+},
+
+emailVerificationExpires: {
+  type: Date,
+  default: null,
+  select: false,
+},
 
     password: {
       type: String,

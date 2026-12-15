@@ -1,8 +1,12 @@
 
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
-const { decrypt } = require("../utils/encryption");
-const { verifyTwoFactorCode } = require("../utils/twoFactor");
+const { encrypt, decrypt } = require("../utils/encryption");
+
+const {
+  generateTwoFactorSecret,
+  verifyTwoFactorCode,
+} = require("../utils/twoFactor");
 const crypto = require("crypto");
 const { generateResetToken } = require("../utils/passwordReset");
 const nodemailer = require("nodemailer");
@@ -113,6 +117,8 @@ const recordFailedLogin = async (userId) => {
 };
 
 // Register a new user
+
+// Register a new user
 const register = async (req, res) => {
   try {
     const { name, username, email, password } = req.body;
@@ -179,30 +185,88 @@ const register = async (req, res) => {
       });
     }
 
+    if (!process.env.CLIENT_URL) {
+      throw new Error("CLIENT_URL is not configured.");
+    }
+
     const hashedPassword = await bcrypt.hash(password, 12);
 
+    // Create user as unverified
     const user = await User.create({
       name: cleanName,
       username: cleanUsername,
       email: cleanEmail,
       password: hashedPassword,
+      isEmailVerified: false,
     });
+
+    // Generate secure verification token
+    const verificationToken = crypto.randomBytes(32).toString("hex");
+
+    const hashedVerificationToken = crypto
+      .createHash("sha256")
+      .update(verificationToken)
+      .digest("hex");
+
+    user.emailVerificationToken = hashedVerificationToken;
+    user.emailVerificationExpires = Date.now() + 15 * 60 * 1000;
+
+    await user.save();
+
+    // Send verification email
+    try {
+      const transporter = createTransporter();
+
+      const verificationURL =
+        `${process.env.CLIENT_URL}/verify-email/${verificationToken}`;
+
+      await transporter.sendMail({
+        from: `"CyberShield Security" <${process.env.EMAIL_USER}>`,
+        to: user.email,
+        subject: "Verify Your CyberShield Account",
+        html: `
+          <h2>Email Verification</h2>
+          <p>Hello ${escapeHtml(user.name)},</p>
+          <p>Thank you for registering with CyberShield.</p>
+          <p>Please click the link below to verify your email address:</p>
+          <a href="${escapeHtml(verificationURL)}">
+            Verify My Email
+          </a>
+          <p>This link expires in 15 minutes.</p>
+          <p>If you did not create this account, please ignore this email.</p>
+          <p>CyberShield Security Team</p>
+        `,
+      });
+
+      console.log("Verification email sent:", user.email);
+    } catch (emailError) {
+      console.error("Verification email failed:", emailError.message);
+
+      return res.status(201).json({
+        success: true,
+        emailSent: false,
+        message:
+          "Account created, but verification email could not be sent. Please try again later.",
+      });
+    }
 
     return res.status(201).json({
       success: true,
-      message: "Registration successful.",
+      emailSent: true,
+      message:
+        "Registration successful. Please check your email to verify your account.",
       user: {
         id: user._id,
         name: user.name,
         username: user.username,
         email: user.email,
         role: user.role,
+        isEmailVerified: user.isEmailVerified,
       },
     });
   } catch (error) {
     console.error("Registration error:", error.message);
 
-    // Handle duplicate key race condition
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
@@ -216,6 +280,70 @@ const register = async (req, res) => {
     });
   }
 };
+
+
+
+const verifyEmail = async (req, res) => {
+  try {
+    const { token } = req.params;
+    console.log("Received verification token:", token);
+console.log("Token length:", token?.length);
+    if (
+      typeof token !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(token)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired verification link.",
+      });
+    }
+
+    // Hash the incoming verification token
+    const hashedToken = crypto
+      .createHash("sha256")
+      .update(token)
+      .digest("hex");
+
+    // Find user and verify email atomically
+    const user = await User.findOneAndUpdate(
+      {
+        emailVerificationToken: hashedToken,
+        emailVerificationExpires: { $gt: new Date() },
+        isEmailVerified: false,
+      },
+      {
+        $set: {
+          isEmailVerified: true,
+          emailVerificationToken: null,
+          emailVerificationExpires: null,
+        },
+      },
+      {
+        new: true,
+      }
+    );
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired verification link.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Email verified successfully. You can now login.",
+    });
+  } catch (error) {
+    console.error("Email verification error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Email verification failed.",
+    });
+  }
+};
+
 
 // Login user
 const login = async (req, res) => {
@@ -266,6 +394,14 @@ const login = async (req, res) => {
         message: "Invalid email or password.",
       });
     }
+
+    if (!user.isEmailVerified) {
+  return res.status(403).json({
+    success: false,
+    message: "Please verify your email before logging in.",
+    emailVerified: false,
+  });
+}
 
     if (user.lockUntil && user.lockUntil > new Date()) {
       return res.status(423).json({
@@ -593,9 +729,193 @@ const resetPassword = async (req, res) => {
   }
 };
 
+
+// Setup Two-Factor Authentication
+const setupTwoFactor = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id).select(
+      "+twoFactorSecret"
+    );
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    if (!user.isEmailVerified) {
+      return res.status(403).json({
+        success: false,
+        message: "Please verify your email first.",
+      });
+    }
+
+    if (user.isTwoFactorEnabled) {
+      return res.status(400).json({
+        success: false,
+        message: "Two-factor authentication is already enabled.",
+      });
+    }
+
+    const { secret, qrCode } = await generateTwoFactorSecret(
+      user.email
+    );
+
+    // Store the secret in encrypted form
+    user.twoFactorSecret = encrypt(secret);
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Scan this QR code with your authenticator app.",
+      qrCode,
+    });
+  } catch (error) {
+    console.error("2FA Setup Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to setup two-factor authentication.",
+    });
+  }
+};
+
+
+// Enable Two-Factor Authentication
+const enableTwoFactor = async (req, res) => {
+  try {
+    const { token } = req.body;
+
+    if (typeof token !== "string" || !/^\d{6}$/.test(token)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid 6-digit code.",
+      });
+    }
+
+    const user = await User.findById(req.user._id).select(
+      "+twoFactorSecret"
+    );
+
+    if (!user || !user.twoFactorSecret) {
+      return res.status(400).json({
+        success: false,
+        message: "Please setup two-factor authentication first.",
+      });
+    }
+
+    if (user.isTwoFactorEnabled) {
+      return res.status(400).json({
+        success: false,
+        message: "Two-factor authentication is already enabled.",
+      });
+    }
+
+    const secret = decrypt(user.twoFactorSecret);
+    const isValid = verifyTwoFactorCode(secret, token);
+
+    if (!isValid) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid authentication code.",
+      });
+    }
+
+    user.isTwoFactorEnabled = true;
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Two-factor authentication enabled successfully.",
+    });
+  } catch (error) {
+    console.error("2FA Enable Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to enable two-factor authentication.",
+    });
+  }
+};
+
+
+// Disable Two-Factor Authentication
+const disableTwoFactor = async (req, res) => {
+  try {
+    const { password, token } = req.body;
+
+    if (
+      typeof password !== "string" ||
+      typeof token !== "string" ||
+      !/^\d{6}$/.test(token)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Password and valid 6-digit code are required.",
+      });
+    }
+
+    const user = await User.findById(req.user._id).select(
+      "+password +twoFactorSecret"
+    );
+
+    if (!user || !user.isTwoFactorEnabled || !user.twoFactorSecret) {
+      return res.status(400).json({
+        success: false,
+        message: "Two-factor authentication is not enabled.",
+      });
+    }
+
+    const isPasswordValid = await bcrypt.compare(
+      password,
+      user.password
+    );
+
+    if (!isPasswordValid) {
+      return res.status(401).json({
+        success: false,
+        message: "Incorrect password.",
+      });
+    }
+
+    const secret = decrypt(user.twoFactorSecret);
+    const isTokenValid = verifyTwoFactorCode(secret, token);
+
+    if (!isTokenValid) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid authentication code.",
+      });
+    }
+
+    user.isTwoFactorEnabled = false;
+    user.twoFactorSecret = null;
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Two-factor authentication disabled successfully.",
+    });
+  } catch (error) {
+    console.error("2FA Disable Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to disable two-factor authentication.",
+    });
+  }
+};
+
+
 module.exports = {
   register,
   login,
   forgotPassword,
   resetPassword,
+  verifyEmail,
+  setupTwoFactor,
+  enableTwoFactor,
+  disableTwoFactor,
 };
